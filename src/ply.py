@@ -1,15 +1,15 @@
-"""Make a static SH0 3DGS export, selecting the water simulation frame."""
+"""Make a static SH0 3DGS export, selecting the water and train simulation frame."""
 from pathlib import Path
 import argparse,subprocess
 import numpy as np
 from scipy.spatial.transform import Rotation
 p=argparse.ArgumentParser()
-p.add_argument('--frame',type=int,default=0,help='water pose in frames at 60 fps')
+p.add_argument('--frame',type=int,default=0,help='water and train pose in frames at 60 fps')
 p.add_argument('--water-only',action='store_true')
 p.add_argument('--y-down',action='store_true')
 args=p.parse_args()
 num=args.frame%720
-r=np.frombuffer(subprocess.check_output(['./water_export',str(num)]),dtype='<f4').reshape((-1,17))
+r=np.frombuffer(subprocess.check_output(['./water_export',str(num)]+(['--water-only'] if args.water_only else [])),dtype='<f4').reshape((-1,17))
 index=r[:,0].astype(int)
 assert np.all(np.diff(index)>0) and np.all(r[:,10:13]>0)
 if args.water_only:
@@ -30,7 +30,7 @@ else:
  out[:,3:6]=N
  out[:,6:9]=T*np.cos(th)+np.cross(N,T)*np.sin(th)
  out[:,9:11]=2**(raw[:,6:8]/22.-10)
- out[:,11]=out[:,9:11].min(1)*np.where(np.isin(raw[:,11],[2,7]),.66,np.where(np.isin(raw[:,11],[5,6]),1.,.32))
+ out[:,11]=out[:,9:11].min(1)*np.where(np.isin(raw[:,11]&15,[2,7]),.66,np.where(np.isin(raw[:,11]&15,[5,6]),1.,.32))
  out[:,12:15]=raw[:,12:15]
  out[:,15]=raw[:,15]/255
 out[index]=r[:,1:]
@@ -44,8 +44,8 @@ dc=(out[:,12:15].clip(0,255)/255.-.5)/.28209479177387814
 data=np.hstack([out[:,:6],dc,np.log(alpha/(1-alpha)),np.log(out[:,9:12]),quat]).astype('<f4')
 fields='x y z nx ny nz f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3'.split()
 name='Water' if args.water_only else 'Hanaikada'
-path=Path(f'{name}-v011-{num:04d}'+('-y-down' if args.y_down else '')+'.ply')
-header=f'ply\nformat binary_little_endian 1.0\ncomment Hanaikada 0.1.1 SH degree 0\nelement vertex {len(data)}\n'+''.join(f'property float {k}\n' for k in fields)+'end_header\n'
+path=Path(f'{name}-v012-{num:04d}'+('-y-down' if args.y_down else '')+'.ply')
+header=f'ply\nformat binary_little_endian 1.0\ncomment Hanaikada 0.1.2 SH degree 0\nelement vertex {len(data)}\n'+''.join(f'property float {k}\n' for k in fields)+'end_header\n'
 with path.open('wb') as f:
  f.write(header.encode('ascii'))
  data.tofile(f)

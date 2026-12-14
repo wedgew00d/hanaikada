@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from time import perf_counter
 import os, sys, json
-P=Path('Hanaikada-v011.html').resolve().as_uri()
+P=Path('Hanaikada-v012.html').resolve().as_uri()
 p=sync_playwright().start()
 browser=p.chromium.launch(executable_path=os.environ.get('CHROME'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
 err=[]
@@ -52,6 +52,10 @@ if 'desktop' in sys.argv:
 if 'mobile' in sys.argv:
  a=openview('mobile',390,844,True)
  a.locator('#gear').tap()
+ a.locator('#train').tap()
+ a.wait_for_function('!cfg.train && !changed && fence===null')
+ a.locator('#train').tap()
+ a.wait_for_function('cfg.train && !changed && fence===null')
  a.locator('#thick').tap()
  a.locator('#level').select_option('2')
  a.wait_for_function('cfg.level===2 && !changed && !cfg.thick && fence===null')
@@ -68,7 +72,12 @@ if 'mobile' in sys.argv:
  assert not a.evaluate('play')
  a.set_viewport_size(dict(width=844,height=390))
  a.wait_for_function('!changed && fence===null')
+ a.wait_for_function('canvas.width>canvas.height && !changed && fence===null')
  a.screenshot(path='landscape.jpg')
+ a.set_viewport_size(dict(width=390,height=844))
+ a.wait_for_function('canvas.width<canvas.height && !changed && fence===null')
+ assert a.evaluate('gl.getError()')==0
+ print('toggle, landscape, portrait OK')
  a.close()
 print('errors',err)
 browser.close()

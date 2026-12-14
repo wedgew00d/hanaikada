@@ -1,0 +1,30 @@
+// 12 s shuttle. Integrate a smoothstep velocity ramp at both ends.
+// sec=0 crosses the original 0.22 position, heading toward +X.
+float reach=1.56;
+float ramp=.23;
+float travel=4.8;
+float offset=travel*(.5+.22*(1-ramp)/(2*reach));
+float elapsed=sec+offset;
+elapsed-=12*fl(elapsed/12);
+float dir=elapsed<6?1:-1;
+float h=elapsed<6?elapsed:elapsed-6;
+float tau=cl(h/travel);
+float edge=tau<.5?tau:1-tau;
+float f=cl(edge/ramp);
+float gain=f*f*(3-2*f);
+float dist=(edge<ramp?ramp*f*f*f*(1-.5*f):edge-.5*ramp)/(1-ramp);
+float center=dir*reach*(2*(tau<.5?dist:1-dist)-1);
+float shift=enabled?center-.22:0;
+float sw=cl((h-5.19)/.42);
+float forward=enabled?.5+.5*dir*(1-2*sw*sw*(3-2*sw)):1;
+float accel=dir*(tau<.5?1:-1)*4*f*(1-f);
+float rollAngle=-shift/.195;
+float co=cos(rollAngle);
+float si=sin(rollAngle);
+// Two axles feel the joints in the rail at different instants.
+float front=sin((center+1.975)*10.614);
+float back=sin((center-1.975)*10.614);
+float lift=enabled?gain*(.0035*(front+back)+.002*sin(center*7.8)):0;
+float pitch=enabled?.0038*accel+.0014*gain*(front-back):0;
+float cp=cos(pitch);
+float sp=sin(pitch);

@@ -30,6 +30,8 @@ vec4 motionAt(uint j){return texelFetch(current,ivec2(j&1023u,j>>10),0);}
 uniform vec3 eye,rt,up,target;
 uniform vec2 size;
 uniform float focal,phase,radius,lens,volume,lod,glints;
+uniform vec4 rail;
+uniform vec3 spring;
 uniform int mode;
 flat out vec2 midpoint;
 flat out vec3 inv;
@@ -43,9 +45,10 @@ float sq(float x){return x*x;}
 void main(){
  uvec4 d=texelFetch(cloud,ivec2(id&1023u,id>>10),0);
  vec3 p=vec3(int(d.r<<16)>>16,int(d.r)>>16,int(d.g<<16)>>16)/2048.;
- int m=int(d.b>>24);
+ int m=int((d.b>>24)&15u),part=int(d.b>>28);
  vec4 color=vec4(uvec4(d.a,d.a>>8,d.a>>16,d.a>>24)&255u)/255.;
- if(m==2&&p.y>2.82){
+ /* RAIL_SHADER */
+ if(part==0&&m==2&&p.y>2.82){
    float bend=clamp((p.y-2.82)*.283,0.,1.);
    p.x+=.051*bend*sin(p.x*1.63+p.z+p.y+phase*2.);
    p.y+=.026*bend*sin(p.z*2.43+p.y+phase*3.);
@@ -78,6 +81,16 @@ void main(){
  st*=mult*radius;
  vec3 n=normalOf(vec2(d.b&255u,(d.b>>8)&255u)/127.5-1.);
  if(shape.x>0.)n=normalize(vec3(shape.z,1.,shape.w));
+ // C2 = J R Sigma R^t J^t. Work in pixel units before computing a square root.
+ vec3 T=normalize(cross(abs(n.y)<.95?vec3(0,1,0):vec3(0,0,1),n));
+ float theta=float((d.b>>16)&255u)*6.283185307/255.-3.14159265;
+ vec3 u=T*cos(theta)+cross(n,T)*sin(theta);
+ float h=(m==2||m==7)?.66:((m==5||m==6)?1.:.32);
+ if(shape.x>0.){
+   u=normalize(vec3(cos(rotation),-shape.z*cos(rotation)-shape.w*sin(rotation),sin(rotation)));
+   h=m==4?.32:(m==10?.55:.71);
+ }else if(m==10){h=.66;}
+ if(part>1){n.xy=Q*n.xy;u.xy=Q*u.xy;}
  if(mode==1)color.rgb=n*.5+.5;
  else if(mode==2)color.rgb=mix(vec3(.09,.14,.22),vec3(.98,.91,.78),clamp(.48+along*.083,0.,1.));
  else if(m==1){
@@ -91,15 +104,6 @@ void main(){
    tint=vec4(color.rgb,1.);
    gl_Position=vec4(center,0.,1.);return;
  }
- // C2 = J R Sigma R^t J^t. Work in pixel units before computing a square root.
- vec3 T=normalize(cross(abs(n.y)<.95?vec3(0,1,0):vec3(0,0,1),n));
- float theta=float((d.b>>16)&255u)*6.283185307/255.-3.14159265;
- vec3 u=T*cos(theta)+cross(n,T)*sin(theta);
- float h=(m==2||m==7)?.66:((m==5||m==6)?1.:.32);
- if(shape.x>0.){
-   u=normalize(vec3(cos(rotation),-shape.z*cos(rotation)-shape.w*sin(rotation),sin(rotation)));
-   h=m==4?.32:(m==10?.55:.71);
- }else if(m==10){h=.66;}
  mat3 axes=mat3(u*st.x,cross(n,u)*st.y,n*min(st.x,st.y)*h*volume);
  vec3 ax=(rt+eye*proj.x)*axes*f,ay=(up+eye*proj.y)*axes*f;
  float A=dot(ax,ax),B=dot(ax,ay),C=dot(ay,ay);
@@ -202,7 +206,8 @@ function setupRenderer(gl,buf){
   const eye=[sx*cy,sy,cx*cy],rt=[cx,0,-sx],up=[-sx*sy,cy,-cx*sy];
   const p=cfg.wind?t*2*Math.PI/12:0;
   const before=performance.now();
-  const list=sort(eye,p,cfg.level,t/12,cfg.water);
+  const pose=trainPose(t,cfg.train);
+  const list=sort(eye,p,cfg.level,t/12,cfg.water,pose);
   const sorted=performance.now();
   gl.activeTexture(gl.TEXTURE1);
   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1024,water.height,gl.RGBA,gl.FLOAT,water.out);
@@ -225,6 +230,8 @@ function setupRenderer(gl,buf){
   gl.uniform1f(u.radius,cfg.scale);gl.uniform1f(u.volume,+cfg.thick);
   gl.uniform1f(u.lens,+cfg.focus);gl.uniform1f(u.glints,+cfg.shine);
   gl.uniform1f(u.lod,[1,1.52,2.13][cfg.level]);
+  gl.uniform4f(u.rail,pose.shift,pose.forward,pose.co,pose.si);
+  gl.uniform3f(u.spring,pose.lift,pose.cp,pose.sp);
   gl.uniform1f(u.phase,p);gl.uniform1i(u.mode,cfg.mode);
   gl.enable(gl.BLEND);gl.bindVertexArray(vao);
   gl.drawArrays(gl.POINTS,0,list.length);
@@ -242,25 +249,27 @@ function sorter(buffer,water){
  const x=new Float32Array(N),y=new Float32Array(N),z=new Float32Array(N);
  const ca=new Float32Array(N),sa=new Float32Array(N),cb=new Float32Array(N),sb=new Float32Array(N);
  const lookup=new Uint32Array(N),keys=new Uint16Array(N),bins=new Int32Array(32768);
- const layers=[[],[],[]],leaves=[],drift=[];
+ const layers=[[],[],[]],leaves=[],drift=[],car=[];
  for(let i=0;i<N;i++){
-  const m=u8[16*i+11],a=x[i]=i16[i*8]/2048,b=y[i]=i16[i*8+1]/2048,c=z[i]=i16[i*8+2]/2048;
+  const part=u8[16*i+11]>>>4,m=u8[16*i+11]&15,a=x[i]=i16[i*8]/2048,b=y[i]=i16[i*8+1]/2048,c=z[i]=i16[i*8+2]/2048;
   const priority=(Math.imul(i^(i>>>7),0x9e3779b9)>>>0)/4294967296;
   const fine=m===4||m===8||m>=10||m===1||m===3||m===5||m===6||m===7||m===9;
   layers[0].push(i);
   if(fine||priority<.473)layers[1].push(i);
   if(fine||priority<.237)layers[2].push(i);
-  if(m===2&&b>2.82){
+  if(part)car.push(i);
+  else if(m===2&&b>2.82){
    const k=Math.min(1,(b-2.82)*.283);
    ca[i]=.051*k*Math.cos(a*1.63+c+b);sa[i]=.051*k*Math.sin(a*1.63+c+b);
    cb[i]=.026*k*Math.cos(c*2.43+b);sb[i]=.026*k*Math.sin(c*2.43+b);leaves.push(i);
   }else if(m===6||m===7)drift.push(i);
  }
+ const moving=new Uint32Array(car);
  const lists=layers.map(l=>new Uint32Array(l));
  const dx=x.slice(),dy=y.slice(),dz=z.slice();
  let last='',result;
- return (eye,t,quality,turn,waterMode)=>{
-  const signature=[...eye,t,quality,turn,waterMode].join('/');
+ return (eye,t,quality,turn,waterMode,pose)=>{
+  const signature=[...eye,t,quality,turn,waterMode,pose.shift,pose.forward,pose.sp].join('/');
   if(last===signature)return result;
   last=signature;
   const s2=Math.sin(2*t),c2=Math.cos(2*t),s3=Math.sin(3*t),c3=Math.cos(3*t);
@@ -268,6 +277,7 @@ function sorter(buffer,water){
    const i=leaves[j];
    dx[i]=x[i]+ca[i]*s2+sa[i]*c2;dy[i]=y[i]+cb[i]*s3+sb[i]*c3;
   }
+  railCenters(moving,u8,x,y,dx,dy,pose);
   water.update(turn,eye,waterMode,dx,dy,dz);
   for(const i of drift){
    const a=t+i%2048,petal=u8[i*16+11]===7,k=petal?1:.42;

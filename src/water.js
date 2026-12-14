@@ -10,7 +10,7 @@ function waterField(buffer,packed){
   return ((h^(h>>>16))>>>8)/16777216;
  }
  for(let i=0;i<b.length/16;i++){
-  const m=b[16*i+11];
+  const m=b[16*i+11]&15;
   if(m!==4&&m!==8&&m<10)continue;
   const j=counts[m]++,g=Math.floor(j/(m===8?32:m===11?8:m===12?60:1));
   packed[i*4]=index.length; // store a slot in place of the static xy

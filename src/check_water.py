@@ -13,7 +13,7 @@ with sync_playwright() as p:
  a.on('console',lambda msg:print('browser',msg.text[:430]))
  a.on('pageerror',lambda e:errors.append(str(e)))
  a.set_default_timeout(75000)
- a.goto(Path('Hanaikada-v011.html').resolve().as_uri()+'?frame=65&fixed&view=water')
+ a.goto(Path('Hanaikada-v012.html').resolve().as_uri()+'?frame=65&fixed&view=water&train=0')
  a.wait_for_function('loaded || document.querySelector("nav").hidden')
  print(a.evaluate('Hanaikada.sample()'),errors)
  assert a.evaluate('loaded')

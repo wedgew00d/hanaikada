@@ -1,7 +1,9 @@
 #include "shared.h"
 #include <omp.h>
-struct G {V p,u,v,n,c;float rad,a;int m;};
+struct G {V p,u,v,n,c;float rad,a;int m,part;};
 #include "water.h"
+#include "rail.h"
+vector<int> railIDs;bool trainOn=true;
 vector<G> data3;
 int res=1080;
 float yaw=.604,el=.387,span=14.56;
@@ -13,8 +15,10 @@ void load(){
   V n=unoct(k.nx/127.5f-1,k.ny/127.5f-1),t=basis(n);
   float th=k.theta*TAU/255-PI;V u=t*cos(th)+cross(n,t)*sin(th);
   float a=exp2f(k.sx/22.f-10),b=exp2f(k.sy/22.f-10);
+  int part=k.mat>>4;k.mat&=15;
+  if(part||(k.mat<=2&&k.y>2.49*2048&&k.y<3.15*2048&&abs(k.z+.45*2048)<1.15*2048))railIDs.push_back(data3.size());
   if(k.mat==4||k.mat==8||k.mat>=10)waterIDs.emplace_back(data3.size(),counts[k.mat]++,k.mat);
-  data3.push_back({V(k.x,k.y,k.z)/2048,u*a,cross(n,u)*b,n,V(k.r,k.g,k.b),min(a,b)*thickness(k.mat),k.a/255.f,k.mat});
+  data3.push_back({V(k.x,k.y,k.z)/2048,u*a,cross(n,u)*b,n,V(k.r,k.g,k.b),min(a,b)*thickness(k.mat),k.a/255.f,k.mat,part});
  }
  fclose(f);for(int i=0;i<=1024;i++)table[i]=exp(-.5*i/128.);
 }
@@ -32,7 +36,7 @@ V filter(V color,V bright,float vign){
 }
 vector<u8> frame(int id){
  float phase=(id%720)*TAU/720;
- float a=yaw+.332*sin(phase),b=el-.072*sin(phase-.351),w=span*(1+.032*sin(phase+.57));
+ float a=yaw+.22*sin(phase),b=el-.072*sin(phase-.351),w=span*(1+.032*sin(phase+.57));
  if(locked){a=yaw;b=el;w=span;}
  V eye(sin(a)*cos(b),sin(b),cos(a)*cos(b)),right(cos(a),0,-sin(a)),down=cross(right,eye);
  float D=32,f=res*D/w,h=res*.5;
@@ -40,13 +44,18 @@ vector<u8> frame(int id){
  for(int j=0;j<res;j++)for(int i=0;i<res;i++)img[i+j*res]=background((i+.5-h)/res,(j+.5-h)/res);
  const int bins=32768;int sum[bins]={}; int n=data3.size();
  vector<int> idx(n);vector<uint16_t> key(n);
- vector<G> river(waterIDs.size());vector<int> mapWater(n,-1);
+ vector<G> river(waterIDs.size()+railIDs.size());vector<int> mapWater(n,-1);
  for(int j=0;j<int(waterIDs.size());j++){
   const Sample& s=waterIDs[j];river[j]=data3[s.idx];
   sampleWater(river[j],s,(id%720)/720.f,eye,waterOn?1:0);mapWater[s.idx]=j;
  }
+ Pose pose=trainPose((id%720)/60.f,trainOn);
+ int slot=waterIDs.size();
+ for(auto i:railIDs){
+  G& g=river[slot];g=data3[i];applyRail(g,g.part,pose);mapWater[i]=slot++;
+ }
  auto animate=[&](int k,const G &s,V &p,V &c,float &alpha){
-  if(s.m==2&&p.y>2.82){
+  if(!s.part&&s.m==2&&p.y>2.82){
    float bend=sat((p.y-2.82)*.283);p.x+=.051*bend*sin(p.x*1.63+p.z+p.y+phase*2);
    p.y+=.026*bend*sin(p.z*2.43+p.y+phase*3);
   }
@@ -59,7 +68,7 @@ vector<u8> frame(int id){
  };
  for(int i=0;i<n;i++){
   const auto &g=mapWater[i]<0?data3[i]:river[mapWater[i]]; V p=g.p;
-  if((g.m==2&&p.y>2.82)||g.m==6||g.m==7){
+  if((!g.part&&g.m==2&&p.y>2.82)||g.m==6||g.m==7){
    V tmp;float a=1;animate(i,g,p,tmp,a);
   }
   if(w<9){V q=p-target;float edge=(32-dot(q,eye))*w/64+0.3;
@@ -72,7 +81,7 @@ vector<u8> frame(int id){
  V halfV=unit(eye+unit(V(.558,1.1,-.861)));
  for(int k:idx){
   const auto& s=mapWater[k]<0?data3[k]:river[mapWater[k]];if(s.a<.002f)continue;V p=s.p,c=s.c;float alpha=s.a;
-  if((s.m==2&&p.y>2.82)||s.m==6||s.m==7)
+  if((!s.part&&s.m==2&&p.y>2.82)||s.m==6||s.m==7)
    animate(k,s,p,c,alpha);
   if(s.m==1){float a=sat(dot(halfV,s.n));float l=sq(sq(sq(sq(sq(a)))));c+=V(38,34,31)*l;}
   if(s.m==5)alpha*=.949+.049*sin(phase*3+p.x);
@@ -131,6 +140,7 @@ int main(int argc,char**argv){
  if(argc>5)el=atof(argv[5]);
  if(argc>6)span=atof(argv[6]);
  if(argc>9)target=V(atof(argv[7]),atof(argv[8]),atof(argv[9]));
+ trainOn=getenv("STATIONARY")==nullptr;
  locked=getenv("FIXED")!=nullptr;waterOn=getenv("OLD_WATER")==nullptr;
  load();
  #pragma omp parallel for ordered schedule(dynamic)

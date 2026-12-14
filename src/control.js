@@ -1,18 +1,20 @@
 const $=id=>document.getElementById(id);
 const canvas=$('view'),mobile=matchMedia('(pointer:coarse)').matches;
 const params=new URLSearchParams(location.search);
-const defaults={water:1,mode:0,scale:1,level:mobile?1:0,bloom:true,thick:true,focus:true,shine:true,wind:true};
-const toggleKeys=['thick','focus','bloom','shine','wind'];
+const defaults={train:true,water:1,mode:0,scale:1,level:mobile?1:0,bloom:true,thick:true,focus:true,shine:true,wind:true};
+const toggleKeys=['train','thick','focus','bloom','shine','wind'];
 const shots=[
- {yaw:.604,tilt:.387,span:14.56,at:[0,3.401,0],arc:.332},
- {yaw:.685,tilt:.28,span:6.18,at:[.923,4.153,-.3],arc:.31},
+ {yaw:.604,tilt:.387,span:14.56,at:[0,3.401,0],arc:.22},
+ {yaw:.685,tilt:.28,span:6.18,at:[.923,4.153,-.3],arc:.21},
  {yaw:.22,tilt:.52,span:5.42,at:[-.09,1.24,1.67],arc:.164},
  {yaw:.74,tilt:.294,span:6.59,at:[-2.579,5.439,.618],arc:.39}
 ];
 const cfg={...defaults};
+if(params.get('train')==='0')cfg.train=false;
 if(['0','1','2'].includes(params.get('water')))cfg.water=Number(params.get('water'));
 const a11y=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let play=!params.has('frame')&&!a11y,auto=true,sel=0,t=Number(params.get('frame')||0)%720/60;
+if(params.get('view')==='train')sel=1;
 if(params.get('view')==='water')sel=2;
 let cam,cached,gl,render,bytes,changed=true,last=0,fence=null,loaded=false;
 const clamp=(a,l,h)=>Math.min(h,Math.max(l,a));
@@ -21,6 +23,7 @@ function sync(){
  $('symbol').setAttribute('d',play?'M6 5h4v14H6zM14 5h4v14h-4z':'M7 4l13 8-13 8z');
  $('play').setAttribute('aria-label',play?'一時停止':'再生');
  push($('auto'),auto);
+ $('auto').querySelector('span').textContent=sel===1?'自動追走':'自動旋回';
  for(const key of toggleKeys)$(key).checked=cfg[key];
  $('scale').value=Math.round(cfg.scale*100);
  $('scaleval').textContent=cfg.scale.toFixed(2)+' ×';
@@ -36,12 +39,14 @@ function tickLabel(){
 }
 function shot(i,sec){
  const v=shots[i],p=sec*Math.PI/6;
- return {at:v.at.slice(),yaw:v.yaw+v.arc*Math.sin(p),tilt:v.tilt-.072*Math.sin(p-.351),span:v.span*(1+.032*Math.sin(p+.57))};
+ const at=v.at.slice();
+ if(i===1&&auto)at[0]+=trainPose(sec,cfg.train).shift;
+ return {at,yaw:v.yaw+v.arc*Math.sin(p),tilt:v.tilt-.072*Math.sin(p-.351),span:v.span*(1+.032*Math.sin(p+.57))};
 }
 function current(){return auto?shot(sel,t):cam}
 function manual(){if(auto){cam=current();auto=false;sync()}}
 function choose(i){
- sel=i;cam=shot(i,auto?t:0);sync();
+ sel=i;if(i===1)auto=true;cam=shot(i,auto?t:0);sync();
 }
 function showPanel(active){$('panel').hidden=!active;$('gear').setAttribute('aria-expanded',active)}
 function hide(){
@@ -56,7 +61,10 @@ function wake(){
 let noteTimer;
 function waterSwitch(v){
  cfg.water=v;sync();
- $('note').textContent=['旧版の水面','水流あり','水だけ静止'][v];
+ notify(['旧版の水面','水流あり','水だけ静止'][v]);
+}
+function notify(s){
+ $('note').textContent=s;
  $('note').hidden=false;clearTimeout(noteTimer);
  noteTimer=setTimeout(()=>$('note').hidden=true,1250);
 }
@@ -128,6 +136,7 @@ function initUI(){
   if(e.key==='Escape'){if($('stage').hidden)hide();else showPanel(false);return}
   const k=e.key.toLowerCase();
   if(k==='h')hide();
+  if(k==='t'){$('train').click();sync();notify(cfg.train?'電車を走らせる':'電車を中央に停車')}
   if(k==='w')waterSwitch(cfg.water===1?0:1);
   if(k==='a')$('auto').click();
   if(k==='f'&&document.fullscreenEnabled)$('full').click();
@@ -143,10 +152,17 @@ function initUI(){
  document.addEventListener('visibilitychange',()=>{last=0});
  sync();tickLabel();
 }
-function resize(){
+// Defer allocating new drawing buffers until the last GPU submission
+// has completed. Merge repeated orientation notifications into one resize.
+let needsResize=true;
+function resize(){needsResize=true;changed=true}
+function fitCanvas(){
+ needsResize=false;
  const cap=[2048,1536,992][cfg.level];
  const dpr=Math.min(devicePixelRatio||1,cap/Math.max(1,innerWidth,innerHeight));
- canvas.width=Math.max(2,Math.round(innerWidth*dpr));canvas.height=Math.max(2,Math.round(innerHeight*dpr));changed=true;
+ const w=Math.max(2,Math.round(innerWidth*dpr)),h=Math.max(2,Math.round(innerHeight*dpr));
+ if(canvas.width!==w)canvas.width=w;
+ if(canvas.height!==h)canvas.height=h;
 }
 let frameTimes=[],lastPaint=0,serial=0;
 function paint(){
@@ -157,7 +173,7 @@ function paint(){
  lastPaint=now;serial++;
  const avg=frameTimes.reduce((x,y)=>x+y,0)/frameTimes.length;
  if(!$('panel').hidden||changed)$('stats').textContent=stats.count.toLocaleString('ja-JP')+' 粒   /   '+canvas.width+' × '+canvas.height+(play&&avg?'   /   '+(1000/avg).toFixed(1)+' fps':'');
- cached={...stats,serial,t,frameTimes:frameTimes.slice(),camera:v,quality:cfg.level};
+ cached={...stats,serial,t,frameTimes:frameTimes.slice(),camera:v,train:trainPose(t,cfg.train),quality:cfg.level};
  tickLabel();changed=false;
 }
 function loop(now){
@@ -169,6 +185,7 @@ function loop(now){
   gl.deleteSync(fence);fence=null;
   if(!loaded){loaded=true;$('poster').hidden=true;$('hint').hidden=true}
  }
+ if(needsResize)fitCanvas();
  if(play&&last)t=(t+(now-last)/1000)%12;
  last=now;
  if(play||changed){

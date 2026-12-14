@@ -14,12 +14,17 @@ float noise(float a,float b){
  int i=floor(a),j=floor(b);float u=a-i,v=b-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
  return (1-v)*((1-u)*noiseHash(i,j)+u*noiseHash(i+1,j))+v*((1-u)*noiseHash(i,j+1)+u*noiseHash(i+1,j+1));
 }
-struct S {V p,u,n,c;float a,b,op;int m;};
+struct S {V p,u,n,c;float a,b,op;int m,part;};
 vector<S> pts;
+// High nibble 1: running gear, 2: body, 3: collector,
+// 4..11: wheels, 12: headlamp, 13: marker, 14: light halo.
+int part=0;
+int carLightsStart=0,carLightsEnd=0;
+vector<Packed> baked;
 struct Light{V p,c;float d;};
 vector<Light> lights;
 void emit(V p,V u,V n,float a,float b,V c,int m=0,float op=.98){
- pts.push_back({p,u,n,c,a,b,op,m});
+ pts.push_back({p,u,n,c,a,b,op,m,part});
 }
 void dab(V p,V dir,float a,float b,V c,int tag=0,float op=.96){
  V u=unit(dir);emit(p,u,unit(cross(u,rv())),a,b,c,tag,op);
@@ -119,6 +124,7 @@ void bridge(){
  }
 }
 void train(){
+ part=1;int axle=4;
  V base(.22,railY,trackZ);
  for(int s:{-1,1}){
   V q=base+X*(1.975*s);
@@ -127,8 +133,10 @@ void train(){
    V p=q+Z*(.46*d);
    for(float x:{-.405f,.405f}){
     V wheel=p+V(x,.195,0);
+    part=axle++;
     pole(wheel-Z*.074,wheel+Z*.074,.195,.195,iron);
     for(int j=1;j<=6;j++)ring(wheel+Z*(d*.075),Z*d,.031*j,.023,j==6?nickel:dark,1);
+    part=1;
     box(wheel+Z*(d*.09),V(.187,.117,.06),iron);
     dot3(wheel+Z*(d*.131),.041,nickel,1);
    }
@@ -137,6 +145,7 @@ void train(){
   }
  }
  for(int j=-2;j<=2;j++)box(base+V(j*.466,.292,0),V(.406,.287,.97),iron*rr(.65,1.25),.047);
+ part=2;
  box(base+Y*.46,V(5.99,.119,1.251),dark,.051);
  // Rounded enamel panels. Interior furniture, translucent glass, tungsten ceiling strips.
  auto belt=[&](float y,float h,V c,float inset=0){
@@ -206,8 +215,9 @@ void train(){
   for(int j:{1,-1}){
    V p=f+V(.023*s,.855,.426*j);
    for(float rad:{.101f,.081f,.061f})ring(p,X*s,rad,.014,rad>.09?iron:nickel);
-   dot3(p+X*(.019*s),.044,col(0xffffdc),3);light(p+X*(.095*s),.62,1.27);
-   dot3(p+V(.02*s,-.166,0),.03,col(0xff501c),3);
+   part=12;dot3(p+X*(.019*s),.044,col(0xffffdc),3);
+   part=14;light(p+X*(.095*s),.62,1.27);
+   part=13;dot3(p+V(.02*s,-.166,0),.03,col(0xff501c),3);part=2;
    line(f+V(.028*s,.59,.191*j),f+V(.028*s,1.659,.191*j),.01,iron);
    line(f+V(.046*s,.618,.221*j),f+V(.046*s,1.07,.221*j),.009,nickel,1);
   }
@@ -241,6 +251,7 @@ void train(){
   box(p+Y*.087,V(.429,.051,.489),col(0x98a098),.031,1);
   for(int j=-2;j<=2;j++)line(p+V(-.162,.124,j*.077),p+V(.159,.124,j*.077),.012,iron,1);
  }
+ part=3;
  V p=base+V(1.215,2.113,0);
  box(p,V(.91,.117,.385),iron,.044);
  for(int s:{-1,1})for(int j:{1,-1}){
@@ -249,6 +260,7 @@ void train(){
   dot3(u,.03,rust);
  }
  line(p+V(0,.761,-.422),p+V(0,.761,.422),.019,nickel,1);
+ part=0;
 }
 void cables(){
  V o=Z*trackZ;float y=railY+2.888;
@@ -498,11 +510,26 @@ void cedar(float x,float z,float size){
   }
  }
 }
+// Gently bend each tree away from the swept car volume, before lighting.
+void clearance(size_t begin,float side){
+ for(size_t k=begin;k<pts.size();k++){
+  auto &p=pts[k].p;
+  float d=(p.z-trackZ)*side;
+  if(d>=1.56f)continue;
+  float gap=.92f-.29f*sat((p.y-5.32f)*2.3f);
+  float h=sat((p.y-1.85f)/1.04f)*sat((6.83f-p.y)/.85f);
+  float falloff=h*h*(3-2*h);
+  float to=gap+(1.56f-gap)*expf((d-1.56f)/(1.56f-gap));
+  p.z+=side*falloff*(to-d);
+ }
+}
 void plants(){
+ size_t evergreens=pts.size();
  for(int i=0;i<18;i++){
   float x=rr(1.26,4.229)*(i%2?1:-1),z=rr(-3.278,-1.698);
   if(shape(x,z)<1)cedar(x,z,rr(2.038,3.68));
  }
+ clearance(evergreens,-1);
  size_t first=pts.size();
  tree(V(-3.614,land(-3.614,1.288)-.103,1.288),1,1);
  for(size_t i=first;i<pts.size();i++){
@@ -512,6 +539,7 @@ void plants(){
   p.y+=k*(.479+max(0.f,p.x+2.914f)*.432);
   p.z-=k*(.27+.197*(p.z-1.29));
  }
+ clearance(first,1);
  first=pts.size();
  tree(V(3.639,land(3.639,-2.27)-.108,-2.27),.721,-1);
  for(size_t i=first;i<pts.size();i++){
@@ -521,6 +549,7 @@ void plants(){
   p.y+=k*.525;
   p.z-=k*(.429+.221*(p.z+2.27));
  }
+ clearance(first,-1);
  tree(V(-2.82,land(-2.82,2.707)-.18,2.707),.329,-1);
  // Approach winds up from the stream, then turns to pass under the gate.
  auto stair=[](float t){return V(1.018+2.421*sin(t*2.361),.378+1.861*(1-sq(1-t)),3.081+.238*t-2.037*t*t);};
@@ -579,7 +608,7 @@ void plants(){
 }
 bool unlit(int m){return m==3||m>=5;}
 V key=unit(V(.558,1.1,-.861));
-void bake(){
+void bake(bool carriage){
  int n=pts.size(),N=36; const int dim=1408;
  vector<vector<float>> shadows(N,vector<float>(n));
  #pragma omp parallel for schedule(dynamic)
@@ -589,7 +618,7 @@ void bake(){
   vector<float> depth(dim*dim,-12);
   auto cell=[&](V p){V q=p-Y*3;return (int(dot(q,up)*k+dim*.5)*dim+int(dot(q,right)*k+dim*.5));};
   for(auto &s:pts){
-   if(unlit(s.m)||s.m==4)continue;
+   if((!carriage&&s.part)||unlit(s.m)||s.m==4)continue;
    int z=cell(s.p);float d=dot(s.p,L);
    if(z<dim*9||z>=dim*(dim-9))continue;
    int r=min(7,max(1,int(k*(s.a+s.b)*.47)));
@@ -598,16 +627,16 @@ void bake(){
    }
   }
   for(int j=0;j<n;j++){
-   auto &s=pts[j];int z=cell(s.p);if(z<0||z>=dim*dim)continue;
+   auto &s=pts[j];if(bool(s.part)!=carriage)continue;int z=cell(s.p);if(z<0||z>=dim*dim)continue;
    float gap=max(0.f,depth[z]-dot(s.p,L)-.022f-.53f*(s.a+s.b));
    float vis=i>=26?sat(1-gap*12):.104+.896*(sat(1-gap*7)+sat(gap*.53)*.27);
    float a=dot(s.n,L);if(s.m==2)a=.394+.59*abs(a);
    shadows[i][j]=vis*sat(.12f+.88f*a);
   }
  }
- FILE* out=fopen("valley.bin","wb");int hist[10]={};
+ int hist[10]={};
  for(int i=0;i<n;i++){
-  S s=pts[i];hist[s.m]++;
+  S s=pts[i];if(bool(s.part)!=carriage)continue;hist[s.m]++;
   V c=s.c;
   float a=0,b=0;
   for(int j=0;j<26;j++)a+=shadows[j][i]/26;
@@ -616,7 +645,9 @@ void bake(){
    V ambient=V(.096,.129,.167)+V(.498,.645,.849)*sqrtf(a);
    V direct=V(.964,.766,.551)*b;
    V lamp;
-   for(auto l:lights){
+   for(int j=0;j<int(lights.size());j++){
+    if(!carriage && j>=carLightsStart && j<carLightsEnd)continue;
+    auto l=lights[j];
     V delta=l.p-s.p;float ds=dot(delta,delta)/l.d;
     if(ds<6)lamp+=l.c*((.217+.783*sat(dot(unit(delta),s.n)))/(1+ds*3.7)*sat(1-ds/6));
    }
@@ -640,13 +671,14 @@ void bake(){
   V t=basis(n);float angle=atan2(dot(s.u,cross(n,t)),dot(s.u,t));
   auto shortP=[](float f){return (int16_t)round(f*2048);};
   auto quantS=[](float f){return quant((log2(f)+10)*22);};
-  Packed pk{shortP(s.p.x),shortP(s.p.y),shortP(s.p.z),quantS(s.a),quantS(s.b),x,y,quant((angle+PI)*255/TAU),(u8)s.m,quant(c.x),quant(c.y),quant(c.z),quant(s.op*255)};
-  fwrite(&pk,1,sizeof pk,out);
+  Packed pk{shortP(s.p.x),shortP(s.p.y),shortP(s.p.z),quantS(s.a),quantS(s.b),x,y,quant((angle+PI)*255/TAU),(u8)(s.m|(s.part<<4)),quant(c.x),quant(c.y),quant(c.z),quant(s.op*255)};
+  baked[i]=pk;
  }
- fclose(out);
+
  for(auto a:hist)fprintf(stderr,"%d ",a);fprintf(stderr,"\n");
 }
 void finish(){
+ part=2;
  V base(.22,railY,trackZ);
  // Cabinet shadows, louvres, grab bars, tiny brass destination emblems.
  for(int s:{-1,1}){
@@ -689,10 +721,11 @@ void finish(){
   }
   for(int j:{1,-1}){
    V p=base+V(3.074*s,.855,.426*j);
-   dot3(p,.037,col(0xfffff0),3);
-   dot3(p+X*(s*.029),.021,col(0xfffede),3);
+   part=12;dot3(p,.037,col(0xfffff0),3);
+   dot3(p+X*(s*.029),.021,col(0xfffede),3);part=2;
   }
  }
+ part=0;
  // warm bounce on stone and reflected pools of light
  for(V p:{V(-2.402,2.51,2.55),V(-3.43,4.29,1.803),V(3.309,4.89,-1.63)}){
   lights.push_back({p,V(192,87,44),1.96});
@@ -727,7 +760,11 @@ void finish(){
  }
 }
 int main(){
- bridge();train();cables();fprintf(stderr,"train+bridge %zu\n",pts.size());
+ bridge();carLightsStart=lights.size();train();carLightsEnd=lights.size();assert(!part);cables();fprintf(stderr,"train+bridge %zu\n",pts.size());
  garden();fprintf(stderr,"with ground %zu\n",pts.size());
- plants();finish();fprintf(stderr,"N=%zu\n",pts.size());bake();
+ plants();finish();fprintf(stderr,"N=%zu\n",pts.size());
+ // Keep self-shadow on the vehicle, omit its stationary imprint on the environment.
+ baked.resize(pts.size());bake(false);bake(true);
+ FILE *out=fopen("valley.bin","wb");assert(out);
+ fwrite(baked.data(),sizeof(Packed),baked.size(),out);fclose(out);
 }

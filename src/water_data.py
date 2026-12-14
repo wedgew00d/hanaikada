@@ -17,4 +17,4 @@ extra[:1536,11]=11
 extra[1536:,11]=12
 stage=np.vstack([raw,extra])
 Path('river.bin').write_bytes(stage.tobytes())
-print(len(stage),np.bincount(stage[:,11]))
+print(len(stage),np.bincount(stage[:,11]&15),np.bincount(stage[:,11]>>4))
