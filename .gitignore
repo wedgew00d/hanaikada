@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.log
+*.mp4
+*.ply
+/src/Hanaikada-v*.html
+/src/river.bin
+/src/grove
+/src/frame
+/src/water_export
+/src/*.png
+/src/*.jpg
+!/src/cover.jpg
+/src/*.exe
+/src/valley.bin

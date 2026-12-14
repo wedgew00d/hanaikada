@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07131b">
+<title>花筏　Hanaikada — Gaussian Study 01</title>
+<style>
+:root{color-scheme:dark;--paper:#f0ebdc;--muted:#afc2c4;--gold:#f3c687;--line:#c6ded72e;--ui:"Yu Gothic UI","Hiragino Sans",Meiryo,sans-serif;--pad:clamp(20px,3.35vw,68px)}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#05111b;color:var(--paper);font:13px var(--ui);-webkit-tap-highlight-color:transparent;user-select:none}
+canvas,#poster{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+#poster{object-fit:contain;pointer-events:none;z-index:1}
+#stage{position:fixed;inset:0;pointer-events:none;z-index:2;background:linear-gradient(0deg,#030c16a6,transparent 13%,transparent 87%,#030c1636)}
+header{position:absolute;top:calc(var(--pad) * .78 + env(safe-area-inset-top));left:var(--pad);display:flex;align-items:center;gap:19px}
+.emblem{width:48px;height:48px;color:var(--gold)}
+.mark{font:normal 33px/1.3 "Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",serif;letter-spacing:.23em;margin:0}
+.roman{font:10px/1.2 Georgia,serif;letter-spacing:.345em;color:#ebcfac;margin-top:5px}
+.plate{display:flex;align-items:center;gap:9px;margin-top:1px}
+.small{font:10px ui-monospace,"Consolas",monospace;letter-spacing:.15em;color:#acc4c6}
+button,select,input,#panel,nav,.controls,.switcher,.tip,details,#hint,#wake{pointer-events:auto}
+button,select,input{font:inherit;color:inherit}
+button,select{touch-action:manipulation;border:0;background:none;border-radius:7px;cursor:pointer;white-space:nowrap;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;transition:background .2s,color .2s}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:1px solid var(--gold);outline-offset:3px}
+button:hover{background:#cadfde18;color:#fff}
+button[aria-pressed=true]{color:var(--gold)}button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.55;flex:none}
+nav{display:flex;align-items:center;gap:5px;position:absolute;right:var(--pad);top:calc(var(--pad) * .78 + env(safe-area-inset-top))}
+.ico{width:41px;border:1px solid var(--line);background:#0a19245c;border-radius:50%}
+#gear{padding:0 16px;border:1px solid var(--line);border-radius:23px;background:#0a19246e;letter-spacing:.05em;margin-right:6px}
+footer{position:absolute;left:var(--pad);right:var(--pad);bottom:calc(max(24px,3.7vh) + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:15px}
+.controls,.switcher{display:flex;align-items:center;gap:15px}
+.switcher{gap:3px;background:#07151dd1;padding:4px;border:1px solid var(--line);border-radius:27px;backdrop-filter:blur(12px)}
+.switcher button{padding:0 16px;border-radius:22px;min-height:34px;color:#c0cfd1;letter-spacing:.08em;font-size:12px}
+.switcher button[aria-pressed=true],#modes button[aria-pressed=true]{background:#f1e5ce;color:#13242b}
+#play{width:46px;height:46px;background:var(--paper);color:#11242d;border:0;border-radius:50%}
+#play svg{fill:currentColor;stroke:none;width:21px;height:21px}
+.track{width:clamp(125px,14vw,244px);display:grid;gap:1px}
+.counter{display:flex;align-items:center;justify-content:space-between;font:11px ui-monospace,Consolas,monospace;color:#f4e9d3;letter-spacing:.05em}
+#time{font-weight:500}#auto{padding:0 10px;font-size:12px}
+input[type=range]{margin:0;appearance:none;display:block;width:100%;height:20px;cursor:pointer;background:transparent;--p:0%;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--gold) var(--p),#bddad748 var(--p));height:2px}
+input[type=range]::-webkit-slider-thumb{appearance:none;display:block;width:9px;height:9px;background:var(--gold);border-radius:50%;margin-top:-3.5px}
+input[type=range]::-moz-range-track{background:linear-gradient(90deg,var(--gold) var(--p),#bddad748 var(--p));height:2px}
+input[type=range]::-moz-range-thumb{border:none;background:var(--gold);width:10px;height:10px;border-radius:50%}
+.tip{position:absolute;bottom:calc(4.6vh + 9px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;color:#b5c4c5;white-space:nowrap;font-size:11px;letter-spacing:.08em;text-shadow:0 1px 3px #000;pointer-events:none}
+.tip b{color:#6f8a8e;font-weight:400}
+#panel{position:absolute;right:var(--pad);top:calc(var(--pad) * .78 + 54px + env(safe-area-inset-top));padding:21px 23px 17px;background:#081720ed;border:1px solid var(--line);backdrop-filter:blur(18px);border-radius:16px;width:min(324px,calc(100vw - var(--pad) * 2));box-shadow:0 12px 52px #0003;max-height:calc(100dvh - 152px - env(safe-area-inset-top));overflow:auto}
+#panel h2{font:15px var(--ui);letter-spacing:.09em;margin:0}
+.split,#panel label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#panel label{padding:6px 0;min-height:36px;cursor:pointer}
+#stats{padding:11px 0 15px;color:var(--muted);font:11px/1.6 Consolas,monospace}
+#modes{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:#05101a;border:1px solid var(--line);border-radius:9px;padding:3px;margin-bottom:11px}
+#modes button{font-size:12px;min-height:34px}
+#panel input[type=checkbox]{appearance:none;background:#52636e;width:35px;height:20px;padding:3px;border-radius:30px;cursor:pointer;margin:0}
+#panel input[type=checkbox]:before{display:block;content:"";border-radius:20px;background:#eef1e9;width:14px;height:14px}
+#panel input[type=checkbox]:checked{background:#e5b578}
+#panel input[type=checkbox]:checked:before{transform:translateX(15px);background:#13222c}
+select{background:#142933;border:1px solid var(--line);padding:0 9px;font-size:12px;min-height:32px}
+#panel p{font-size:11px;color:var(--muted);line-height:1.8;margin:11px 0 0;border-top:1px solid var(--line);padding-top:12px}
+#panel .action{min-height:32px;font-size:12px;color:var(--gold)}
+#hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#06151cde;padding:13px 19px;border:1px solid var(--line);border-radius:8px;font-size:13px;letter-spacing:.11em;text-align:center}
+#badge{position:absolute;left:var(--pad);top:calc(var(--pad)*.78 + 80px + env(safe-area-inset-top))}
+#wake{position:fixed;right:20px;top:22px;opacity:0;z-index:4;transition:opacity .3s}
+#wake.visible,#wake:focus-visible,#wake:hover{opacity:.86}
+[hidden]{display:none!important}
+@media(max-width:1120px){.tip{display:none}}
+@media(max-width:780px),(max-height:520px){
+ :root{--pad:18px}.emblem{width:36px;height:36px}header{gap:12px}.mark{font-size:24px}.roman{font-size:8px}#gear{padding:0;width:39px;margin:0}#gear span,#badge{display:none}
+ .switcher button{padding:0 11px}.controls{gap:9px}#auto{padding:0 6px}.track{width:96px}
+ #play{width:38px;height:38px}
+ footer{bottom:calc(14px + env(safe-area-inset-bottom))}nav{gap:5px}.ico{width:39px}
+ #panel{max-height:calc(100dvh - 101px - env(safe-area-inset-top));z-index:5}
+}
+@media(max-width:610px) and (orientation:portrait){
+ footer{flex-direction:column-reverse;gap:13px;bottom:calc(21px + env(safe-area-inset-bottom))}
+ .switcher{width:min(100%,341px);padding:4px}
+ .switcher button{flex:1;margin:0;min-height:36px}
+ .controls{width:min(95%,325px);gap:15px}.track{flex:1}
+ #stage{background:none}nav,header{top:calc(22px + env(safe-area-inset-top))}
+ #panel{top:calc(75px + env(safe-area-inset-top))}.tip{display:flex;bottom:calc(142px + env(safe-area-inset-bottom))}
+}
+@media(max-width:360px){#full{display:none}}
+@media(max-height:480px){.track{display:none}#auto span{display:none}.switcher button{min-height:30px}.switcher{padding:2px}.emblem{display:none}.ico,#gear{min-height:32px;width:32px}.controls{gap:2px}#play{min-height:33px;width:33px;height:33px}}
+@media(max-height:686px){.tip{display:none}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="花筏の立体ジオラマ。ドラッグで回転、ホイールで拡大"></canvas>
+<img id="poster" alt="桜に包まれた渓谷の赤い電車" src="data:image/jpeg;base64,@STILL@">
+<div id="stage">
+<header>
+<svg class="emblem" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.3">
+<circle cx="24" cy="24" r="22"/>
+<g id="petal"><path d="M24 23C14 17 18 10 22 7L24 10 26 7C30 10 34 17 24 23Z"/><path d="M24 23V15"/></g>
+<use href="#petal" transform="rotate(72 24 24)"/><use href="#petal" transform="rotate(144 24 24)"/><use href="#petal" transform="rotate(216 24 24)"/><use href="#petal" transform="rotate(288 24 24)"/>
+</svg>
+<div><h1 class="mark">花筏</h1><div class="roman">HANAIKADA</div></div>
+</header>
+<div class="small" id="badge">3DGS &nbsp; / &nbsp; STUDY 01</div>
+<nav>
+<button id="gear" aria-label="描画設定" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>描画設定</span></button>
+<button class="ico" id="save" title="画像を保存（S）" aria-label="画像を保存"><svg viewBox="0 0 24 24"><path d="M3 6.8h4L9 4h6l2 2.8h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+<button class="ico" id="full" title="全画面（F）" aria-label="全画面"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+<button class="ico" id="hide" title="表示を隠す（H）" aria-label="表示を隠す"><svg viewBox="0 0 24 24"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.5"/><path d="m4 21 16-18"/></svg></button>
+</nav>
+<section id="panel" hidden>
+ <div class="split"><h2>描画設定</h2><button class="action" id="reset">初期値に戻す</button></div>
+ <div id="stats"></div>
+ <div id="modes"><button>3DGS</button><button>法線</button><button>深度</button><button>点群</button></div>
+ <label>描画品質<select id="level"><option value="0">高精細</option><option value="1">標準</option><option value="2">軽量</option></select></label>
+ <label for="scale">粒の半径 <span id="scaleval"></span></label>
+ <input id="scale" type="range" min="20" max="170" step="1" value="100" aria-label="粒の半径">
+ <label>法線方向の厚み<input id="thick" type="checkbox"></label>
+ <label>被写界深度<input id="focus" type="checkbox"></label>
+ <label>光のにじみ<input id="bloom" type="checkbox"></label>
+ <label>金属の反射と灯りの暈<input id="shine" type="checkbox"></label>
+ <label>花吹雪・枝・水の動き<input id="wind" type="checkbox"></label>
+ <p>ドラッグで回転、ホイールかピンチで拡大。右ドラッグか二本指で平行移動。ダブルタップで全景に戻ります。<br>Space で一時停止、H で表示切替。<br>HANAIKADA　/　v0.1.0</p>
+</section>
+<footer>
+ <div class="controls">
+  <button id="play" aria-label="一時停止" title="再生・一時停止（Space）"><svg viewBox="0 0 24 24"><path id="symbol" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+  <div class="track"><div class="counter"><span id="time">00.00</span><span class="small">12.00 s</span></div><input aria-label="フレーム" type="range" min="0" max="719" step="1" id="timeline" value="0"></div>
+  <button id="auto" title="自動カメラ（A）" aria-label="自動カメラ"><svg viewBox="0 0 24 24"><path d="M16 6c3.4.8 6 2.6 6 5.8 0 3.6-4.5 6.2-10 6.2S2 15.4 2 11.8C2 8 6 6 11 5.9M8 3l3 3-3 3"/><circle cx="12" cy="12" r="1.4"/></svg><span>自動旋回</span></button>
+ </div>
+ <div class="tip">ドラッグで回転 <b>/</b> <span id="zoomtip">ホイールで拡大</span></div>
+ <div class="switcher" id="views"><button>全景</button><button>車窓</button><button>水辺</button><button>桜</button></div>
+</footer>
+<div id="hint">桜の渓谷を読み込み中…</div>
+</div>
+<button id="wake" class="ico" hidden aria-label="表示を戻す"><svg viewBox="0 0 24 24"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+<script>
+'use strict';
+@RENDER@
+@CONTROL@
+</script>
+<script type="application/octet-stream" id="asset">@DATA@</script>
+<script>start();</script>
+</body></html>
