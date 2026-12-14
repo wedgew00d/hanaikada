@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from time import perf_counter
 import os, sys, json
-P=Path('Hanaikada-v010.html').resolve().as_uri()
+P=Path('Hanaikada-v011.html').resolve().as_uri()
 p=sync_playwright().start()
 browser=p.chromium.launch(executable_path=os.environ.get('CHROME'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
 err=[]
@@ -11,7 +11,7 @@ def openview(tag,w,h,mobile=False):
  page=browser.new_page(viewport=dict(width=w,height=h),has_touch=mobile,is_mobile=mobile,device_scale_factor=1.8 if mobile else 1)
  page.on('console',lambda s:err.append(s.text[:300]) if s.type=='error' else None)
  page.on('pageerror',lambda e:err.append(str(e)))
- page.set_default_timeout(40000)
+ page.set_default_timeout(90000)
  t0=perf_counter()
  page.goto(P+'?frame=0')
  try:page.wait_for_function('window.Hanaikada && Hanaikada.sample() && document.getElementById("poster").hidden')

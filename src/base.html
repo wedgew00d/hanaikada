@@ -107,6 +107,7 @@ select{background:#142933;border:1px solid var(--line);padding:0 9px;font-size:1
  <div class="split"><h2>描画設定</h2><button class="action" id="reset">初期値に戻す</button></div>
  <div id="stats"></div>
  <div id="modes"><button>3DGS</button><button>法線</button><button>深度</button><button>点群</button></div>
+ <label>水面の動き<select id="water"><option value="1">水流あり</option><option value="2">水だけ静止</option><option value="0">旧版の水面</option></select></label>
  <label>描画品質<select id="level"><option value="0">高精細</option><option value="1">標準</option><option value="2">軽量</option></select></label>
  <label for="scale">粒の半径 <span id="scaleval"></span></label>
  <input id="scale" type="range" min="20" max="170" step="1" value="100" aria-label="粒の半径">
@@ -114,8 +115,8 @@ select{background:#142933;border:1px solid var(--line);padding:0 9px;font-size:1
  <label>被写界深度<input id="focus" type="checkbox"></label>
  <label>光のにじみ<input id="bloom" type="checkbox"></label>
  <label>金属の反射と灯りの暈<input id="shine" type="checkbox"></label>
- <label>花吹雪・枝・水の動き<input id="wind" type="checkbox"></label>
- <p>ドラッグで回転、ホイールかピンチで拡大。右ドラッグか二本指で平行移動。ダブルタップで全景に戻ります。<br>Space で一時停止、H で表示切替。<br>HANAIKADA　/　v0.1.0</p>
+ <label>花吹雪と枝の揺れ<input id="wind" type="checkbox"></label>
+ <p>ドラッグで回転、ホイールかピンチで拡大。右ドラッグか二本指で平行移動。ダブルタップで全景に戻ります。<br>W で旧版の水面と比較。Space で一時停止、H で表示切替。<br>HANAIKADA　/　v0.1.1</p>
 </section>
 <footer>
  <div class="controls">
@@ -126,11 +127,13 @@ select{background:#142933;border:1px solid var(--line);padding:0 9px;font-size:1
  <div class="tip">ドラッグで回転 <b>/</b> <span id="zoomtip">ホイールで拡大</span></div>
  <div class="switcher" id="views"><button>全景</button><button>車窓</button><button>水辺</button><button>桜</button></div>
 </footer>
+<div id="note" role="status" hidden style="position:absolute;top:17%;left:50%;transform:translateX(-50%);background:#071821e0;padding:10px 18px;border-radius:22px;letter-spacing:.12em;white-space:nowrap"></div>
 <div id="hint">桜の渓谷を読み込み中…</div>
 </div>
 <button id="wake" class="ico" hidden aria-label="表示を戻す"><svg viewBox="0 0 24 24"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
 <script>
 'use strict';
+@WATER@
 @RENDER@
 @CONTROL@
 </script>

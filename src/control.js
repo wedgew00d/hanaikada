@@ -1,17 +1,19 @@
 const $=id=>document.getElementById(id);
 const canvas=$('view'),mobile=matchMedia('(pointer:coarse)').matches;
 const params=new URLSearchParams(location.search);
-const defaults={mode:0,scale:1,level:mobile?1:0,bloom:true,thick:true,focus:true,shine:true,wind:true};
+const defaults={water:1,mode:0,scale:1,level:mobile?1:0,bloom:true,thick:true,focus:true,shine:true,wind:true};
 const toggleKeys=['thick','focus','bloom','shine','wind'];
 const shots=[
  {yaw:.604,tilt:.387,span:14.56,at:[0,3.401,0],arc:.332},
  {yaw:.685,tilt:.28,span:6.18,at:[.923,4.153,-.3],arc:.31},
- {yaw:.249,tilt:.286,span:5.21,at:[.075,1.503,1.5],arc:.28},
+ {yaw:.22,tilt:.52,span:5.42,at:[-.09,1.24,1.67],arc:.164},
  {yaw:.74,tilt:.294,span:6.59,at:[-2.579,5.439,.618],arc:.39}
 ];
 const cfg={...defaults};
+if(['0','1','2'].includes(params.get('water')))cfg.water=Number(params.get('water'));
 const a11y=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let play=!params.has('frame')&&!a11y,auto=true,sel=0,t=Number(params.get('frame')||0)%720/60;
+if(params.get('view')==='water')sel=2;
 let cam,cached,gl,render,bytes,changed=true,last=0,fence=null,loaded=false;
 const clamp=(a,l,h)=>Math.min(h,Math.max(l,a));
 const push=(button,on)=>button.setAttribute('aria-pressed',String(on));
@@ -23,7 +25,7 @@ function sync(){
  $('scale').value=Math.round(cfg.scale*100);
  $('scaleval').textContent=cfg.scale.toFixed(2)+' ×';
  $('scale').style.setProperty('--p',(cfg.scale-.2)/1.5*100+'%');
- $('level').value=cfg.level;
+ $('level').value=cfg.level;$('water').value=cfg.water;
  for(const id of ['views','modes'])Array.from($(id).children,(btn,i)=>push(btn,i===(id==='modes'?cfg.mode:sel)));
  changed=true;
 }
@@ -51,6 +53,13 @@ let timer;
 function wake(){
  if(!$('wake').hidden){$('wake').classList.add('visible');clearTimeout(timer);timer=setTimeout(()=>$('wake').classList.remove('visible'),1800)}
 }
+let noteTimer;
+function waterSwitch(v){
+ cfg.water=v;sync();
+ $('note').textContent=['旧版の水面','水流あり','水だけ静止'][v];
+ $('note').hidden=false;clearTimeout(noteTimer);
+ noteTimer=setTimeout(()=>$('note').hidden=true,1250);
+}
 function initUI(){
  if(mobile)$('zoomtip').textContent='ピンチで拡大';
  if(!document.fullscreenEnabled)$('full').hidden=true;
@@ -61,6 +70,7 @@ function initUI(){
  $('hide').onclick=$('wake').onclick=hide;
  $('timeline').oninput=e=>{play=false;t=e.target.valueAsNumber/60;tickLabel();sync()};
  for(const k of toggleKeys)$(k).onchange=()=>{cfg[k]=$(k).checked;changed=true};
+ $('water').onchange=()=>waterSwitch(+$('water').value);
  $('level').onchange=()=>{cfg.level=+$('level').value;resize()};
  $('scale').oninput=()=>{cfg.scale=+$('scale').value*.01;sync()};
  Array.from($('modes').children,(btn,i)=>btn.onclick=()=>{cfg.mode=i;sync()});
@@ -118,6 +128,7 @@ function initUI(){
   if(e.key==='Escape'){if($('stage').hidden)hide();else showPanel(false);return}
   const k=e.key.toLowerCase();
   if(k==='h')hide();
+  if(k==='w')waterSwitch(cfg.water===1?0:1);
   if(k==='a')$('auto').click();
   if(k==='f'&&document.fullscreenEnabled)$('full').click();
   if(k==='s')$('save').click();
@@ -165,19 +176,37 @@ function loop(now){
  }
 }
 function errorPage(err){
- $('poster').hidden=false;$('hint').hidden=false;$('hint').textContent='静止画を表示中です。立体表示には WebGL 2 が必要です。';
+ $('poster').hidden=false;$('hint').hidden=false;$('hint').textContent='静止画を表示中です。WebGL 2 と gzip 展開に対応したブラウザで開いてください。';
  document.querySelector('nav').hidden=true;document.querySelector('footer').hidden=true;
  document.querySelector('.tip').hidden=true;
  console.error(err);
 }
-function start(){
+// Unshuffle the gzip-compressed attribute planes, then invert the predictors.
+async function unpack(src){
+ const packed=Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),s=>s.charCodeAt(0));
+ const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+ const a=new Uint8Array(await new Response(stream).arrayBuffer());
+ if(a.length%16)throw Error('Size mismatch');
+ const b=new Uint8Array(a.length),n=a.length/16;
+ for(let j=0;j<16;j++)for(let i=0;i<n;i++)b[i*16+j]=a[j*n+i];
+ const q=new Int16Array(b.buffer);
+ for(let i=1;i<n;i++){
+  const k=i*8,h=k*2;
+  q[k]+=q[k-8];q[k+1]+=q[k-7];q[k+2]+=q[k-6];
+  b[h+12]+=b[h-4];b[h+13]+=b[h-3];b[h+14]+=b[h-2];
+ }
+ for(let i=0;i<b.length;i+=16){b[i+12]+=b[i+13];b[i+14]+=b[i+13]}
+ return b.buffer;
+}
+async function start(){
  try{
   gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:true});
   if(!gl)throw Error('WebGL2');
   const asset=$('asset');
-  bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(asset.textContent).buffer:Uint8Array.from(atob(asset.textContent),s=>s.charCodeAt(0)).buffer;
+  bytes=await unpack(asset.textContent);
   asset.remove();
   initUI();resize();
+  if(params.has('fixed')){auto=false;cam={...shots[sel],at:shots[sel].at.slice()};sync()}
   function boot(){
    render=setupRenderer(gl,bytes);changed=true;fence=null;last=0;
    requestAnimationFrame(loop);

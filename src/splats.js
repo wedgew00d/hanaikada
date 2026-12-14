@@ -24,6 +24,9 @@ precision highp float;
 precision highp int;
 layout(location=0)in uint id;
 uniform highp usampler2D cloud;
+uniform highp sampler2D current;
+
+vec4 motionAt(uint j){return texelFetch(current,ivec2(j&1023u,j>>10),0);}
 uniform vec3 eye,rt,up,target;
 uniform vec2 size;
 uniform float focal,phase,radius,lens,volume,lod,glints;
@@ -53,9 +56,14 @@ void main(){
    if(m==7){p.y=mod(p.y+7.128-phase*7.128/6.2831853,7.128);color.a*=clamp((7.128-p.y)*1.9,0.,1.)*clamp((p.y-.19)*2.36,0.,1.)*(.812+.186*cos(t*6.));}
    else{p.y+=mag*.81*sin(t*2.);color.a*=.5+.496*sin(t*3.);}
  }
- if(m==4||m==8){
-   float t=p.x*9.+p.z*16.-p.y*16.-phase*(m==8?14.:5.);
-   p.y+=.006*sin(t);color.rgb*=1.+(m==4?.103:.317)*cos(t);
+ bool fluid=(m==4||m==8||m>=10);
+ vec4 shape=vec4(0.);float rotation=0.;
+ if(fluid){
+   uint idx=3u*d.r;
+   vec4 xyza=motionAt(idx),rgbt=motionAt(idx+1u);
+   p=xyza.xyz;color=vec4(rgbt.rgb,xyza.a);
+   rotation=rgbt.a;shape=motionAt(idx+2u);
+   if(color.a<.002){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
  }
  if(m==5)color.a*=.949+.049*sin(phase*3.+p.x);
  vec3 delta=p-target;
@@ -65,9 +73,11 @@ void main(){
  if(any(greaterThan(abs(center),vec2(1.2)))&&m!=5){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
  midpoint=(.5+.5*center)*size;
  vec2 st=exp2(vec2((d.g>>16)&255u,d.g>>24)/22.-10.);
- float mult=(m==1||m==3||m==5||m==6||m==7||m==9)?1.:lod;
+ if(shape.x>0.)st=shape.xy;
+ float mult=(fluid||m==1||m==3||m==5||m==6||m==7||m==9)?1.:lod;
  st*=mult*radius;
  vec3 n=normalOf(vec2(d.b&255u,(d.b>>8)&255u)/127.5-1.);
+ if(shape.x>0.)n=normalize(vec3(shape.z,1.,shape.w));
  if(mode==1)color.rgb=n*.5+.5;
  else if(mode==2)color.rgb=mix(vec3(.09,.14,.22),vec3(.98,.91,.78),clamp(.48+along*.083,0.,1.));
  else if(m==1){
@@ -86,6 +96,10 @@ void main(){
  float theta=float((d.b>>16)&255u)*6.283185307/255.-3.14159265;
  vec3 u=T*cos(theta)+cross(n,T)*sin(theta);
  float h=(m==2||m==7)?.66:((m==5||m==6)?1.:.32);
+ if(shape.x>0.){
+   u=normalize(vec3(cos(rotation),-shape.z*cos(rotation)-shape.w*sin(rotation),sin(rotation)));
+   h=m==4?.32:(m==10?.55:.71);
+ }else if(m==10){h=.66;}
  mat3 axes=mat3(u*st.x,cross(n,u)*st.y,n*min(st.x,st.y)*h*volume);
  vec3 ax=(rt+eye*proj.x)*axes*f,ay=(up+eye*proj.y)*axes*f;
  float A=dot(ax,ax),B=dot(ax,ay),C=dot(ay,ay);
@@ -164,6 +178,7 @@ function setupRenderer(gl,buf){
  gl.bindVertexArray(null);
  gl.bindTexture(gl.TEXTURE_2D,cloud);
  const store=new Uint32Array(1024*texH*4);store.set(new Uint32Array(buf));
+ const water=waterField(buf,store);
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32UI,1024,texH,0,gl.RGBA_INTEGER,gl.UNSIGNED_INT,store);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
@@ -173,7 +188,13 @@ function setupRenderer(gl,buf){
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  let oldW=0,oldH=0;
- const sort=sorter(buf);
+ const riverTex=gl.createTexture();
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,riverTex);
+ gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,1024,water.height);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ gl.activeTexture(gl.TEXTURE0);gl.useProgram(main);gl.uniform1i(u.current,1);
+ const sort=sorter(buf,water);
  return function draw(cam,cfg,t){
   const w=gl.canvas.width,h=gl.canvas.height;
   const {yaw,tilt,span,at}=cam;
@@ -181,8 +202,11 @@ function setupRenderer(gl,buf){
   const eye=[sx*cy,sy,cx*cy],rt=[cx,0,-sx],up=[-sx*sy,cy,-cx*sy];
   const p=cfg.wind?t*2*Math.PI/12:0;
   const before=performance.now();
-  const list=sort(eye,p,cfg.level);
+  const list=sort(eye,p,cfg.level,t/12,cfg.water);
   const sorted=performance.now();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1024,water.height,gl.RGBA,gl.FLOAT,water.out);
+  gl.activeTexture(gl.TEXTURE0);
   gl.bindBuffer(gl.ARRAY_BUFFER,ids);gl.bufferSubData(gl.ARRAY_BUFFER,0,list);
   const sent=performance.now();
   gl.viewport(0,0,w,h);
@@ -213,16 +237,16 @@ function setupRenderer(gl,buf){
  };
 }
 // Stable linear depth sort, far to near. Animated centers contribute to the keys.
-function sorter(buffer){
+function sorter(buffer,water){
  const i16=new Int16Array(buffer),u8=new Uint8Array(buffer),N=buffer.byteLength/16;
  const x=new Float32Array(N),y=new Float32Array(N),z=new Float32Array(N);
  const ca=new Float32Array(N),sa=new Float32Array(N),cb=new Float32Array(N),sb=new Float32Array(N);
  const lookup=new Uint32Array(N),keys=new Uint16Array(N),bins=new Int32Array(32768);
- const layers=[[],[],[]],leaves=[],pool=[],falls=[],drift=[];
+ const layers=[[],[],[]],leaves=[],drift=[];
  for(let i=0;i<N;i++){
   const m=u8[16*i+11],a=x[i]=i16[i*8]/2048,b=y[i]=i16[i*8+1]/2048,c=z[i]=i16[i*8+2]/2048;
   const priority=(Math.imul(i^(i>>>7),0x9e3779b9)>>>0)/4294967296;
-  const fine=m===1||m===3||m===5||m===6||m===7||m===9;
+  const fine=m===4||m===8||m>=10||m===1||m===3||m===5||m===6||m===7||m===9;
   layers[0].push(i);
   if(fine||priority<.473)layers[1].push(i);
   if(fine||priority<.237)layers[2].push(i);
@@ -230,16 +254,13 @@ function sorter(buffer){
    const k=Math.min(1,(b-2.82)*.283);
    ca[i]=.051*k*Math.cos(a*1.63+c+b);sa[i]=.051*k*Math.sin(a*1.63+c+b);
    cb[i]=.026*k*Math.cos(c*2.43+b);sb[i]=.026*k*Math.sin(c*2.43+b);leaves.push(i);
-  }else if(m===4||m===8){
-   const arg=a*9+c*16-b*16;
-   cb[i]=.006*Math.cos(arg);sb[i]=.006*Math.sin(arg);(m===4?pool:falls).push(i);
   }else if(m===6||m===7)drift.push(i);
  }
  const lists=layers.map(l=>new Uint32Array(l));
  const dx=x.slice(),dy=y.slice(),dz=z.slice();
  let last='',result;
- return (eye,t,quality)=>{
-  const signature=[...eye,t,quality].join('/');
+ return (eye,t,quality,turn,waterMode)=>{
+  const signature=[...eye,t,quality,turn,waterMode].join('/');
   if(last===signature)return result;
   last=signature;
   const s2=Math.sin(2*t),c2=Math.cos(2*t),s3=Math.sin(3*t),c3=Math.cos(3*t);
@@ -247,10 +268,7 @@ function sorter(buffer){
    const i=leaves[j];
    dx[i]=x[i]+ca[i]*s2+sa[i]*c2;dy[i]=y[i]+cb[i]*s3+sb[i]*c3;
   }
-  for(const ar of [pool,falls]){
-   const r=(ar===pool?-5:-14)*t,s=Math.sin(r),c=Math.cos(r);
-   for(let j=0;j<ar.length;j++){const i=ar[j];dy[i]=y[i]+cb[i]*s+sb[i]*c;}
-  }
+  water.update(turn,eye,waterMode,dx,dy,dz);
   for(const i of drift){
    const a=t+i%2048,petal=u8[i*16+11]===7,k=petal?1:.42;
    dx[i]=x[i]+k*(.66*Math.sin(a)+.38*Math.cos(2*a));

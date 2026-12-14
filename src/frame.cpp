@@ -1,17 +1,19 @@
 #include "shared.h"
 #include <omp.h>
 struct G {V p,u,v,n,c;float rad,a;int m;};
+#include "water.h"
 vector<G> data3;
 int res=1080;
 float yaw=.604,el=.387,span=14.56;
 V target(0,3.401,0);
 float table[1025];
 void load(){
- FILE *f=fopen("valley.bin","rb");Packed k;
+ FILE *f=fopen("river.bin","rb");Packed k;int counts[16]={};
  while(fread(&k,sizeof k,1,f)){
   V n=unoct(k.nx/127.5f-1,k.ny/127.5f-1),t=basis(n);
   float th=k.theta*TAU/255-PI;V u=t*cos(th)+cross(n,t)*sin(th);
   float a=exp2f(k.sx/22.f-10),b=exp2f(k.sy/22.f-10);
+  if(k.mat==4||k.mat==8||k.mat>=10)waterIDs.emplace_back(data3.size(),counts[k.mat]++,k.mat);
   data3.push_back({V(k.x,k.y,k.z)/2048,u*a,cross(n,u)*b,n,V(k.r,k.g,k.b),min(a,b)*thickness(k.mat),k.a/255.f,k.mat});
  }
  fclose(f);for(int i=0;i<=1024;i++)table[i]=exp(-.5*i/128.);
@@ -31,12 +33,18 @@ V filter(V color,V bright,float vign){
 vector<u8> frame(int id){
  float phase=(id%720)*TAU/720;
  float a=yaw+.332*sin(phase),b=el-.072*sin(phase-.351),w=span*(1+.032*sin(phase+.57));
+ if(locked){a=yaw;b=el;w=span;}
  V eye(sin(a)*cos(b),sin(b),cos(a)*cos(b)),right(cos(a),0,-sin(a)),down=cross(right,eye);
  float D=32,f=res*D/w,h=res*.5;
  vector<V> img(res*res);
  for(int j=0;j<res;j++)for(int i=0;i<res;i++)img[i+j*res]=background((i+.5-h)/res,(j+.5-h)/res);
  const int bins=32768;int sum[bins]={}; int n=data3.size();
  vector<int> idx(n);vector<uint16_t> key(n);
+ vector<G> river(waterIDs.size());vector<int> mapWater(n,-1);
+ for(int j=0;j<int(waterIDs.size());j++){
+  const Sample& s=waterIDs[j];river[j]=data3[s.idx];
+  sampleWater(river[j],s,(id%720)/720.f,eye,waterOn?1:0);mapWater[s.idx]=j;
+ }
  auto animate=[&](int k,const G &s,V &p,V &c,float &alpha){
   if(s.m==2&&p.y>2.82){
    float bend=sat((p.y-2.82)*.283);p.x+=.051*bend*sin(p.x*1.63+p.z+p.y+phase*2);
@@ -48,24 +56,23 @@ vector<u8> frame(int id){
    if(s.m==7){p.y=fmodf(p.y+7.128-phase*7.128/TAU,7.128);alpha*=sat((7.128-p.y)*1.9)*sat((p.y-.19)*2.36)*(.812+.186*cos(t*6));}
    else{p.y+=mag*.81*sin(t*2);alpha*=.5+.496*sin(t*3);}
   }
-  if(s.m==4||s.m==8){
-   float t=p.x*9+p.z*16-p.y*16-phase*(s.m==8?14:5);
-   p.y+=.006*sin(t); c=c*(1+(s.m==4?.103:.317)*cos(t));
-  }
  };
  for(int i=0;i<n;i++){
-  auto &g=data3[i]; V p=g.p;
-  if((g.m==2&&p.y>2.82)||g.m==4||g.m==6||g.m==7||g.m==8){
+  const auto &g=mapWater[i]<0?data3[i]:river[mapWater[i]]; V p=g.p;
+  if((g.m==2&&p.y>2.82)||g.m==6||g.m==7){
    V tmp;float a=1;animate(i,g,p,tmp,a);
   }
+  if(w<9){V q=p-target;float edge=(32-dot(q,eye))*w/64+0.3;
+   if(g.m!=5&&(abs(dot(q,right))>edge||abs(dot(q,down))>edge)){key[i]=65535;continue;}}
   int d=int(16384+dot(eye,p)*1400);key[i]=d;sum[d]++;
  }
  for(int j=1;j<bins;j++)sum[j]+=sum[j-1];
- for(int i=n-1;i>=0;i--)idx[--sum[key[i]]]=i;
+ idx.resize(sum[bins-1]);
+ for(int i=n-1;i>=0;i--)if(key[i]!=65535)idx[--sum[key[i]]]=i;
  V halfV=unit(eye+unit(V(.558,1.1,-.861)));
  for(int k:idx){
-  auto& s=data3[k];V p=s.p,c=s.c;float alpha=s.a;
-  if((s.m==2&&p.y>2.82)||s.m==4||s.m==6||s.m==7||s.m==8)
+  const auto& s=mapWater[k]<0?data3[k]:river[mapWater[k]];if(s.a<.002f)continue;V p=s.p,c=s.c;float alpha=s.a;
+  if((s.m==2&&p.y>2.82)||s.m==6||s.m==7)
    animate(k,s,p,c,alpha);
   if(s.m==1){float a=sat(dot(halfV,s.n));float l=sq(sq(sq(sq(sq(a)))));c+=V(38,34,31)*l;}
   if(s.m==5)alpha*=.949+.049*sin(phase*3+p.x);
@@ -80,7 +87,7 @@ vector<u8> frame(int id){
   float before=A*C-B*B;
   A+=blur;C+=blur;
   float inv=1/(A*C-B*B);
-  alpha*=sqrt(max(.001f,before)*inv);
+  alpha*=min(1.f,sqrt(max(.00001f,before)*inv));
   int x0=max(0,int(ceilf(cx-2.823f*sqrtf(A)))),x1=min(res-1,int(cx+2.823f*sqrtf(A)));
   int y0=max(0,int(ceilf(cy-2.823f*sqrtf(C)))),y1=min(res-1,int(cy+2.823f*sqrtf(C)));
   A*=inv*128;B*=inv*256;C*=inv*128;
@@ -124,6 +131,7 @@ int main(int argc,char**argv){
  if(argc>5)el=atof(argv[5]);
  if(argc>6)span=atof(argv[6]);
  if(argc>9)target=V(atof(argv[7]),atof(argv[8]),atof(argv[9]));
+ locked=getenv("FIXED")!=nullptr;waterOn=getenv("OLD_WATER")==nullptr;
  load();
  #pragma omp parallel for ordered schedule(dynamic)
  for(int i=first;i<=last;i++){

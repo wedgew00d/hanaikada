@@ -6,7 +6,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROME'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  page=b.new_page(viewport=dict(width=1080,height=1080))
  page.set_default_timeout(110000)
- page.goto(Path('Hanaikada-v010.html').resolve().as_uri()+'?frame=0')
+ page.goto(Path('Hanaikada-v011.html').resolve().as_uri()+'?frame=0')
  page.wait_for_function('loaded')
  print(page.evaluate('gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL)'))
  for level in [0,1,2]:
